@@ -5,6 +5,7 @@ import "core:log"
 
 import SDL "vendor:sdl3"
 
+import "engine"
 import "graphics"
 
 main :: proc() {
@@ -26,6 +27,7 @@ main :: proc() {
 	log.info("Application Setup")
 
 	running := true
+	accum: f32 = 0.0
 	for running {
 		ev: SDL.Event
 		for SDL.PollEvent(&ev) {
@@ -37,7 +39,13 @@ main :: proc() {
 			}
 		}
 
+		engine.poll_time()
+		dt := engine.get_delta_time()
+
 		graphics.begin_frame()
+		graphics.draw_quad({-1.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
+		graphics.draw_quad({0.5, 0.5, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
+		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0})
 		graphics.end_frame()
 	}
 }
