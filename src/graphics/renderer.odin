@@ -16,6 +16,11 @@ Vertex :: struct {
 	tex_index: f32,
 }
 
+RendererStats :: struct {
+	quads:   uint,
+	flushes: uint,
+}
+
 @(private = "file")
 state: struct {
 	window:           ^SDL.Window,
@@ -34,6 +39,7 @@ state: struct {
 	// Batching
 	vertex_buffer:    []Vertex,
 	vertex_count:     u32,
+	stats:            RendererStats,
 }
 
 @(private = "file")
@@ -47,6 +53,10 @@ MAX_TEXTURES :: 7
 
 get_device :: proc() -> ^SDL.GPUDevice {
 	return state.device
+}
+
+get_renderer_stats :: proc() -> RendererStats {
+	return state.stats
 }
 
 init_renderer :: proc() {
@@ -202,10 +212,13 @@ begin_frame :: proc(camera: ^Camera) {
 	}
 
 	state.vertex_count = 0
+	state.stats.flushes = 0
+	state.stats.quads = 0
 }
 
 end_frame :: proc() {
 	flush()
+	result := SDL.SubmitGPUCommandBuffer(state.command)
 }
 
 @(private = "file")
@@ -232,10 +245,7 @@ bind_textures :: proc() {
 
 @(private = "file")
 flush :: proc() {
-	if state.vertex_count == 0 {
-		result := SDL.SubmitGPUCommandBuffer(state.command)
-		return
-	}
+	if state.vertex_count == 0 do return
 
 	// Vertex Transfer
 	tbuff_info: SDL.GPUTransferBufferCreateInfo = {
@@ -285,9 +295,13 @@ flush :: proc() {
 
 	SDL.DrawGPUIndexedPrimitives(state.pass, (state.vertex_count / 4) * 6, 1, 0, 0, 0)
 	SDL.EndGPURenderPass(state.pass)
-	result := SDL.SubmitGPUCommandBuffer(state.command)
 
 	state.vertex_count = 0
+	state.stats.flushes += 1
+
+	for &t, i in state.textures {
+		state.textures[i] = nil
+	}
 }
 
 @(private = "file")
@@ -346,4 +360,5 @@ draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32, texture: ^Text
 	}
 
 	state.vertex_count += 4
+	state.stats.quads += 1
 }
