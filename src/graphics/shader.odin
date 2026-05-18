@@ -3,6 +3,7 @@ package graphics
 import "core:log"
 import SDL "vendor:sdl3"
 
+@(private)
 create_shader :: proc(
 	device: ^SDL.GPUDevice,
 	path: cstring,
@@ -26,6 +27,7 @@ create_shader :: proc(
 	return v_shader
 }
 
+@(private)
 create_quad_graphics_pipeline :: proc(
 	device: ^SDL.GPUDevice,
 	window: ^SDL.Window,
@@ -48,7 +50,6 @@ create_quad_graphics_pipeline :: proc(
 		return nil
 	}
 	defer SDL.ReleaseGPUShader(device, v_shader)
-	log.debug("Created Vertex Shader")
 
 	f_shader := create_shader(
 		device,
@@ -68,7 +69,6 @@ create_quad_graphics_pipeline :: proc(
 		return nil
 	}
 	defer SDL.ReleaseGPUShader(device, f_shader)
-	log.debug("Created Fragment Shader")
 
 	vertex_buffer_desc: [1]SDL.GPUVertexBufferDescription = {
 		{slot = 0, input_rate = .VERTEX, instance_step_rate = 0, pitch = size_of(Vertex)},

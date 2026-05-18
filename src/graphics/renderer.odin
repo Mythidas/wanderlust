@@ -16,6 +16,7 @@ Vertex :: struct {
 	tex_index: f32,
 }
 
+@(private = "file")
 RendererStats :: struct {
 	quads:   uint,
 	flushes: uint,
@@ -25,6 +26,7 @@ RendererStats :: struct {
 state: struct {
 	window:           ^SDL.Window,
 	device:           ^SDL.GPUDevice,
+	frame_clean:      bool,
 
 	// Pipeline
 	command:          ^SDL.GPUCommandBuffer,
@@ -51,40 +53,45 @@ MAX_INDICES :: MAX_QUADS * 6
 @(private = "file")
 MAX_TEXTURES :: 7
 
-get_device :: proc() -> ^SDL.GPUDevice {
-	return state.device
-}
-
 get_renderer_stats :: proc() -> RendererStats {
 	return state.stats
 }
 
-init_renderer :: proc() {
+@(private)
+get_device :: proc() -> ^SDL.GPUDevice {
+	return state.device
+}
+
+init_renderer :: proc() -> (ok: bool) {
 	state.window = SDL.CreateWindow("Example", 800, 600, {.RESIZABLE})
 	if state.window == nil {
 		log.error("SDL_CreateWindow failed: ", SDL.GetError())
 		return
 	}
-	log.debug("Created SDL Window")
+	defer if !ok {SDL.DestroyWindow(state.window)}
+	log.debug("Created Window")
 
 	state.device = SDL.CreateGPUDevice({.SPIRV}, false, nil)
 	if state.device == nil {
 		log.error("SDL_CreateGPUDevice failed: ", SDL.GetError())
 		return
 	}
-	log.debug("Created SDL Device")
+	defer if !ok {SDL.DestroyGPUDevice(state.device)}
+	log.debug("Created GPU Device")
 
 	if !SDL.ClaimWindowForGPUDevice(state.device, state.window) {
 		log.error("SDL_ClaimWindowForGPUDevice failed: ", SDL.GetError())
 		return
 	}
-	log.debug("Claimed SDL Window")
+	log.debug("Claimed Window with Device")
 
 	state.pipeline = create_quad_graphics_pipeline(state.device, state.window)
 	if state.pipeline == nil {
 		log.error("Failed to create Quad Graphics Pipeline")
 		return
 	}
+	defer if !ok {SDL.ReleaseGPUGraphicsPipeline(state.device, state.pipeline)}
+	log.debug("Created Graphics Pipeline")
 
 	// Vertex Buffer
 	vbuff_info: SDL.GPUBufferCreateInfo = {
@@ -96,9 +103,15 @@ init_renderer :: proc() {
 		log.error("SDL_CreateGPUBuffer failed: ", SDL.GetError())
 		return
 	}
-	state.vertex_buffer = make([]Vertex, MAX_VERTICES)
-
+	defer if !ok {SDL.ReleaseGPUBuffer(state.device, state.vbo)}
 	log.debug("Created Vertex Buffer")
+
+	state.vertex_buffer = make([]Vertex, MAX_VERTICES)
+	if state.vertex_buffer == nil {
+		log.error("Failed to create Vertex Buffer on heap")
+		return
+	}
+	defer if !ok {delete(state.vertex_buffer)}
 
 	// Index Buffer
 	ibuff_info := SDL.GPUBufferCreateInfo {
@@ -110,6 +123,7 @@ init_renderer :: proc() {
 		log.error("SDL_CreateGPUBuffer failed: ", SDL.GetError())
 		return
 	}
+	defer if !ok {SDL.ReleaseGPUBuffer(state.device, state.ibo)}
 	log.debug("Created Index Buffer")
 
 	indices := make([]u16, MAX_INDICES)
@@ -159,18 +173,27 @@ init_renderer :: proc() {
 
 	SDL.UploadToGPUBuffer(copy_pass, location_i, region_i, false)
 	SDL.EndGPUCopyPass(copy_pass)
-	result := SDL.SubmitGPUCommandBuffer(command)
+	if !SDL.SubmitGPUCommandBuffer(command) {
+		log.error("Failed to submit command buffer: ", SDL.GetError())
+		return
+	}
 
 	// Default Texture
 
 	state.textures = make([]^Texture, MAX_TEXTURES)
-	state.fallback_texture = create_texture(state.device, "assets/textures/Missing.png")
+	state.fallback_texture = create_texture("assets/textures/Missing.png")
+	if state.textures == nil || state.fallback_texture == nil {
+		log.error("Failed to create fallback texture")
+		return
+	}
 
 	log.info("Renderer Initialized")
+	ok = true
+	return
 }
 
 shutdown_renderer :: proc() {
-	free_texture(state.device, state.fallback_texture)
+	free_texture(state.fallback_texture)
 
 	delete(state.vertex_buffer)
 	delete(state.textures)
@@ -186,21 +209,28 @@ shutdown_renderer :: proc() {
 }
 
 begin_frame :: proc(camera: ^Camera) {
+	state.frame_clean = false
+
 	state.command = SDL.AcquireGPUCommandBuffer(state.device)
 	if state.command == nil do return
 
 	sc_texture: ^SDL.GPUTexture
 	sc_width, sc_height: u32
-	result := SDL.WaitAndAcquireGPUSwapchainTexture(
+	if !SDL.WaitAndAcquireGPUSwapchainTexture(
 		state.command,
 		state.window,
 		&sc_texture,
 		&sc_width,
 		&sc_height,
-	)
+	) {
+		log.error("Failed to get swapchain")
+		return
+	}
 
 	if sc_texture == nil {
-		result := SDL.SubmitGPUCommandBuffer(state.command)
+		if !SDL.SubmitGPUCommandBuffer(state.command) {
+			log.error("Failed to submit command buffer: ", SDL.GetError())
+		}
 		return
 	}
 
@@ -214,11 +244,15 @@ begin_frame :: proc(camera: ^Camera) {
 	state.vertex_count = 0
 	state.stats.flushes = 0
 	state.stats.quads = 0
+	state.frame_clean = true
 }
 
 end_frame :: proc() {
 	flush()
-	result := SDL.SubmitGPUCommandBuffer(state.command)
+
+	if !SDL.SubmitGPUCommandBuffer(state.command) {
+		log.error("Failed to submit command buffer: ", SDL.GetError())
+	}
 }
 
 @(private = "file")
@@ -245,7 +279,7 @@ bind_textures :: proc() {
 
 @(private = "file")
 flush :: proc() {
-	if state.vertex_count == 0 do return
+	if state.vertex_count == 0 || !state.frame_clean do return
 
 	// Vertex Transfer
 	tbuff_info: SDL.GPUTransferBufferCreateInfo = {
@@ -255,7 +289,9 @@ flush :: proc() {
 	tbuff := SDL.CreateGPUTransferBuffer(state.device, tbuff_info)
 	if tbuff == nil {
 		log.error("Failed to create transfer buffer: ", SDL.GetError())
-		result := SDL.SubmitGPUCommandBuffer(state.command)
+		if !SDL.SubmitGPUCommandBuffer(state.command) {
+			log.error("Failed to submit command buffer: ", SDL.GetError())
+		}
 		return
 	}
 	defer SDL.ReleaseGPUTransferBuffer(state.device, tbuff)

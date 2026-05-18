@@ -1,5 +1,6 @@
 package graphics
 
+import "core:log"
 import "core:mem"
 import SDL "vendor:sdl3"
 
@@ -13,14 +14,16 @@ TextureCreateInfo :: struct {
 	flip_y: bool,
 }
 
-create_texture :: proc(
-	device: ^SDL.GPUDevice,
-	path: cstring,
-	info: TextureCreateInfo = {},
-) -> ^Texture {
+create_texture :: proc(path: cstring, info: TextureCreateInfo = {}) -> ^Texture {
+	ok := false
+	gpu_device := get_device()
+
 	// Load pixels from disk
 	surface := SDL.LoadPNG(path)
-	assert(surface != nil, "Failed to load surface")
+	if surface == nil {
+		log.error("Failed to create texture surface: ", SDL.GetError())
+		return nil
+	}
 	defer SDL.DestroySurface(surface)
 
 	w := u32(surface.w)
@@ -37,18 +40,26 @@ create_texture :: proc(
 		layer_count_or_depth = 1,
 		num_levels           = 1,
 	}
-	gpu_texture := SDL.CreateGPUTexture(device, tex_info)
-	assert(gpu_texture != nil, "Failed to create GPU texture")
+	gpu_texture := SDL.CreateGPUTexture(gpu_device, tex_info)
+	if gpu_texture == nil {
+		log.error("Failed to create Texture on GPU: ", SDL.GetError())
+		return nil
+	}
+	defer if !ok {SDL.ReleaseGPUTexture(gpu_device, gpu_texture)}
 
 	// Upload via transfer buffer
 	transfer_info := SDL.GPUTransferBufferCreateInfo {
 		usage = .UPLOAD,
 		size  = pixel_size,
 	}
-	transfer := SDL.CreateGPUTransferBuffer(device, transfer_info)
-	defer SDL.ReleaseGPUTransferBuffer(device, transfer)
+	transfer := SDL.CreateGPUTransferBuffer(gpu_device, transfer_info)
+	if transfer == nil {
+		log.error("Failed to create GPU Transfer Buffer: ", SDL.GetError())
+		return nil
+	}
+	defer SDL.ReleaseGPUTransferBuffer(gpu_device, transfer)
 
-	mapped := SDL.MapGPUTransferBuffer(device, transfer, false)
+	mapped := SDL.MapGPUTransferBuffer(gpu_device, transfer, false)
 
 	if info.flip_y {
 		row_size := w * 4
@@ -64,11 +75,20 @@ create_texture :: proc(
 		mem.copy(mapped, surface.pixels, int(pixel_size))
 	}
 
-	SDL.UnmapGPUTransferBuffer(device, transfer)
+	SDL.UnmapGPUTransferBuffer(gpu_device, transfer)
 
 	// Record and submit copy commands
-	command := SDL.AcquireGPUCommandBuffer(device)
+	command := SDL.AcquireGPUCommandBuffer(gpu_device)
+	if command == nil {
+		log.error("Failed to acquire Command Buffer: ", SDL.GetError())
+		return nil
+	}
+
 	copy_pass := SDL.BeginGPUCopyPass(command)
+	if copy_pass == nil {
+		log.error("Failed to create Copy Pass: ", SDL.GetError())
+		return nil
+	}
 
 	SDL.UploadToGPUTexture(
 		copy_pass,
@@ -83,11 +103,14 @@ create_texture :: proc(
 	)
 
 	SDL.EndGPUCopyPass(copy_pass)
-	result := SDL.SubmitGPUCommandBuffer(command)
+	if !SDL.SubmitGPUCommandBuffer(command) {
+		log.error("Failed to upload texture: ", SDL.GetError())
+		return nil
+	}
 
 	// Create sampler
 	sampler := SDL.CreateGPUSampler(
-		device,
+		gpu_device,
 		SDL.GPUSamplerCreateInfo {
 			min_filter = .NEAREST,
 			mag_filter = .NEAREST,
@@ -97,17 +120,28 @@ create_texture :: proc(
 			address_mode_w = .REPEAT,
 		},
 	)
+	if sampler == nil {
+		log.error("Failed to create GPU Sampler of texture: ", SDL.GetError())
+		return nil
+	}
 
 	texture := new(Texture)
-	texture.handle = gpu_texture
-	texture.sampler = sampler
-	texture.width = w
-	texture.height = h
+	texture^ = {
+		handle  = gpu_texture,
+		sampler = sampler,
+		width   = w,
+		height  = h,
+	}
+
+	log.debug("Created Texture: ", path)
+	ok = true
 	return texture
 }
 
-free_texture :: proc(device: ^SDL.GPUDevice, t: ^Texture) {
-	SDL.ReleaseGPUSampler(device, t.sampler)
-	SDL.ReleaseGPUTexture(device, t.handle)
+free_texture :: proc(t: ^Texture) {
+	gpu_device := get_device()
+
+	SDL.ReleaseGPUSampler(gpu_device, t.sampler)
+	SDL.ReleaseGPUTexture(gpu_device, t.handle)
 	free(t)
 }
