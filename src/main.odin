@@ -24,10 +24,18 @@ main :: proc() {
 	graphics.init_renderer()
 	defer graphics.shutdown_renderer()
 
+	engine.init_resources()
+	defer engine.shutdown_resources()
+
 	log.info("Application Setup")
 
+	smiles := engine.load_texture("assets/textures/smiles.png", {flip_y = true})
+
+	camera := graphics.Camera {
+		clear_color = {0.6, 0.4, 0.6, 1.0},
+	}
 	running := true
-	accum: f32 = 0.0
+
 	for running {
 		ev: SDL.Event
 		for SDL.PollEvent(&ev) {
@@ -42,10 +50,10 @@ main :: proc() {
 		engine.poll_time()
 		dt := engine.get_delta_time()
 
-		graphics.begin_frame()
-		graphics.draw_quad({-1.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
-		graphics.draw_quad({0.5, 0.5, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
-		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0})
+		graphics.begin_frame(&camera)
+		graphics.draw_quad({-1.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
+		graphics.draw_quad({0.5, 0.5, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
+		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0}, smiles)
 		graphics.end_frame()
 	}
 }

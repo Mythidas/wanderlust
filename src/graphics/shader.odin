@@ -57,7 +57,7 @@ create_quad_graphics_pipeline :: proc(
 			entrypoint = "main",
 			format = {.SPIRV},
 			stage = .FRAGMENT,
-			num_samplers = 1,
+			num_samplers = 8,
 			num_storage_buffers = 0,
 			num_storage_textures = 0,
 			num_uniform_buffers = 0,
@@ -73,10 +73,11 @@ create_quad_graphics_pipeline :: proc(
 	vertex_buffer_desc: [1]SDL.GPUVertexBufferDescription = {
 		{slot = 0, input_rate = .VERTEX, instance_step_rate = 0, pitch = size_of(Vertex)},
 	}
-	vertex_attributes: [3]SDL.GPUVertexAttribute = {
+	vertex_attributes: [4]SDL.GPUVertexAttribute = {
 		{buffer_slot = 0, location = 0, format = .FLOAT3, offset = 0},
 		{buffer_slot = 0, location = 1, format = .FLOAT4, offset = size_of(f32) * 3},
 		{buffer_slot = 0, location = 2, format = .FLOAT2, offset = size_of(f32) * 7},
+		{buffer_slot = 0, location = 3, format = .FLOAT, offset = size_of(f32) * 9},
 	}
 	color_target_desc := [?]SDL.GPUColorTargetDescription {
 		0 = {
@@ -100,7 +101,7 @@ create_quad_graphics_pipeline :: proc(
 		vertex_input_state = {
 			num_vertex_buffers = 1,
 			vertex_buffer_descriptions = raw_data(vertex_buffer_desc[:]),
-			num_vertex_attributes = 3,
+			num_vertex_attributes = 4,
 			vertex_attributes = raw_data(vertex_attributes[:]),
 		},
 		target_info = {

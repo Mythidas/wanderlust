@@ -4,31 +4,36 @@ import "core:log"
 import "core:mem"
 import SDL "vendor:sdl3"
 
+Camera :: struct {
+	clear_color: [4]f32,
+}
+
 @(private)
 Vertex :: struct {
-	position: [3]f32,
-	color:    [4]f32,
-	uv:       [2]f32,
+	position:  [3]f32,
+	color:     [4]f32,
+	uv:        [2]f32,
+	tex_index: f32,
 }
 
 @(private = "file")
 state: struct {
-	window:        ^SDL.Window,
-	device:        ^SDL.GPUDevice,
+	window:           ^SDL.Window,
+	device:           ^SDL.GPUDevice,
 
 	// Pipeline
-	command:       ^SDL.GPUCommandBuffer,
-	pass:          ^SDL.GPURenderPass,
-	vbo:           ^SDL.GPUBuffer,
-	ibo:           ^SDL.GPUBuffer,
-	pipeline:      ^SDL.GPUGraphicsPipeline,
-	color_target:  SDL.GPUColorTargetInfo,
-	textures:      []^SDL.GPUTexture,
-	samplers:      []^SDL.GPUSampler,
+	command:          ^SDL.GPUCommandBuffer,
+	pass:             ^SDL.GPURenderPass,
+	vbo:              ^SDL.GPUBuffer,
+	ibo:              ^SDL.GPUBuffer,
+	pipeline:         ^SDL.GPUGraphicsPipeline,
+	color_target:     SDL.GPUColorTargetInfo,
+	textures:         []^Texture,
+	fallback_texture: ^Texture,
 
 	// Batching
-	vertex_buffer: []Vertex,
-	vertex_count:  u32,
+	vertex_buffer:    []Vertex,
+	vertex_count:     u32,
 }
 
 @(private = "file")
@@ -37,6 +42,12 @@ MAX_QUADS :: 1000
 MAX_VERTICES :: MAX_QUADS * 4
 @(private = "file")
 MAX_INDICES :: MAX_QUADS * 6
+@(private = "file")
+MAX_TEXTURES :: 7
+
+get_device :: proc() -> ^SDL.GPUDevice {
+	return state.device
+}
 
 init_renderer :: proc() {
 	state.window = SDL.CreateWindow("Example", 800, 600, {.RESIZABLE})
@@ -137,81 +148,22 @@ init_renderer :: proc() {
 	}
 
 	SDL.UploadToGPUBuffer(copy_pass, location_i, region_i, false)
-
-	// Default Texture
-
-	state.textures = make([]^SDL.GPUTexture, 8)
-	state.samplers = make([]^SDL.GPUSampler, 8)
-
-	tex_pixels: [32 * 32]u32
-	for y in 0 ..< 32 {
-		for x in 0 ..< 32 {
-			tex_pixels[y * 32 + x] = 0xFFFFFFFF
-		}
-	}
-
-	tex_info: SDL.GPUTextureCreateInfo = {
-		type                 = .D2,
-		format               = .R8G8B8A8_UNORM,
-		usage                = {.SAMPLER},
-		width                = 32,
-		height               = 32,
-		layer_count_or_depth = 1,
-		num_levels           = 1,
-	}
-	state.textures[0] = SDL.CreateGPUTexture(state.device, tex_info)
-
-	tex_transfer_info: SDL.GPUTransferBufferCreateInfo = {
-		usage = .UPLOAD,
-		size  = size_of(tex_pixels),
-	}
-	tex_transfer := SDL.CreateGPUTransferBuffer(state.device, tex_transfer_info)
-	defer SDL.ReleaseGPUTransferBuffer(state.device, tex_transfer)
-
-	mapped_t := SDL.MapGPUTransferBuffer(state.device, tex_transfer, false)
-	mem.copy(mapped_t, &tex_pixels[0], size_of(tex_pixels))
-	SDL.UnmapGPUTransferBuffer(state.device, tex_transfer)
-
-	tex_t_info: SDL.GPUTextureTransferInfo = {
-		transfer_buffer = tex_transfer,
-		offset          = 0,
-		pixels_per_row  = 32,
-		rows_per_layer  = 32,
-	}
-	tex_t_region: SDL.GPUTextureRegion = {
-		texture = state.textures[0],
-		w       = 32,
-		h       = 32,
-		d       = 1,
-	}
-
-	SDL.UploadToGPUTexture(copy_pass, tex_t_info, tex_t_region, false)
-
 	SDL.EndGPUCopyPass(copy_pass)
 	result := SDL.SubmitGPUCommandBuffer(command)
 
-	sampler_info: SDL.GPUSamplerCreateInfo = {
-		min_filter     = .NEAREST,
-		mag_filter     = .NEAREST,
-		mipmap_mode    = .NEAREST,
-		address_mode_u = .REPEAT,
-		address_mode_v = .REPEAT,
-		address_mode_w = .REPEAT,
-	}
-	state.samplers[0] = SDL.CreateGPUSampler(state.device, sampler_info)
+	// Default Texture
+
+	state.textures = make([]^Texture, MAX_TEXTURES)
+	state.fallback_texture = create_texture(state.device, "assets/textures/Missing.png")
 
 	log.info("Renderer Initialized")
 }
 
 shutdown_renderer :: proc() {
-	for i := 0; i < 8; i += 1 {
-		SDL.ReleaseGPUSampler(state.device, state.samplers[i])
-		SDL.ReleaseGPUTexture(state.device, state.textures[i])
-	}
+	free_texture(state.device, state.fallback_texture)
 
 	delete(state.vertex_buffer)
 	delete(state.textures)
-	delete(state.samplers)
 
 	SDL.ReleaseGPUGraphicsPipeline(state.device, state.pipeline)
 	SDL.ReleaseGPUBuffer(state.device, state.vbo)
@@ -223,7 +175,7 @@ shutdown_renderer :: proc() {
 	log.info("Renderer shutdown")
 }
 
-begin_frame :: proc() {
+begin_frame :: proc(camera: ^Camera) {
 	state.command = SDL.AcquireGPUCommandBuffer(state.device)
 	if state.command == nil do return
 
@@ -243,7 +195,7 @@ begin_frame :: proc() {
 	}
 
 	state.color_target = {
-		clear_color = {0.32, 0.32, 0.6, 1.0},
+		clear_color = camera != nil ? {camera.clear_color[0], camera.clear_color[1], camera.clear_color[2], camera.clear_color[3]} : {0.32, 0.32, 0.6, 1.0},
 		load_op     = .CLEAR,
 		store_op    = .STORE,
 		texture     = sc_texture,
@@ -254,6 +206,28 @@ begin_frame :: proc() {
 
 end_frame :: proc() {
 	flush()
+}
+
+@(private = "file")
+bind_textures :: proc() {
+	bindings: [MAX_TEXTURES + 1]SDL.GPUTextureSamplerBinding
+	bindings[0] = {
+		texture = state.fallback_texture.handle,
+		sampler = state.fallback_texture.sampler,
+	}
+
+	count: u32 = 1
+	for tex, i in state.textures {
+		if tex == nil do break
+		count += 1
+
+		bindings[i + 1] = {
+			texture = tex.handle,
+			sampler = tex.sampler,
+		}
+	}
+
+	SDL.BindGPUFragmentSamplers(state.pass, 0, &bindings[0], count)
 }
 
 @(private = "file")
@@ -302,18 +276,12 @@ flush :: proc() {
 
 	SDL.BindGPUGraphicsPipeline(state.pass, state.pipeline)
 	SDL.BindGPUIndexBuffer(state.pass, {buffer = state.ibo, offset = 0}, ._16BIT)
-
-	tex_binding: SDL.GPUTextureSamplerBinding = {
-		texture = state.textures[0],
-		sampler = state.samplers[0],
-	}
-	SDL.BindGPUFragmentSamplers(state.pass, 0, &tex_binding, 1)
+	bind_textures()
 
 	bindings := [?]SDL.GPUBufferBinding {
 		0 = {buffer = state.vbo, offset = 0},
 	}
 	SDL.BindGPUVertexBuffers(state.pass, 0, raw_data(bindings[:]), 1)
-
 
 	SDL.DrawGPUIndexedPrimitives(state.pass, (state.vertex_count / 4) * 6, 1, 0, 0, 0)
 	SDL.EndGPURenderPass(state.pass)
@@ -322,7 +290,30 @@ flush :: proc() {
 	state.vertex_count = 0
 }
 
-draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32) {
+@(private = "file")
+get_texture_index :: proc(texture: ^Texture) -> f32 {
+	if texture == nil do return 0.0
+	for &t, idx in state.textures {
+		if t == texture do return cast(f32)idx + 1
+	}
+
+	for &t, idx in state.textures {
+		if t == nil {
+			state.textures[idx] = texture
+			return cast(f32)idx + 1
+		}
+	}
+
+	return -1.0
+}
+
+draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32, texture: ^Texture = nil) {
+	tex_index := get_texture_index(texture)
+	if tex_index == -1 {
+		flush()
+		tex_index = get_texture_index(texture)
+	}
+
 	if state.vertex_count >= MAX_VERTICES {
 		flush()
 	}
@@ -330,24 +321,28 @@ draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32) {
 	half_scale := scale * 0.5
 
 	state.vertex_buffer[state.vertex_count] = {
-		position = {position.x - half_scale.x, position.y - half_scale.y, position.z},
-		color    = color,
-		uv       = {0.0, 0.0},
+		position  = {position.x - half_scale.x, position.y - half_scale.y, position.z},
+		color     = color,
+		uv        = {0.0, 0.0},
+		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 1] = {
-		position = {position.x + half_scale.x, position.y - half_scale.y, position.z},
-		color    = color,
-		uv       = {1.0, 0.0},
+		position  = {position.x + half_scale.x, position.y - half_scale.y, position.z},
+		color     = color,
+		uv        = {1.0, 0.0},
+		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 2] = {
-		position = {position.x + half_scale.x, position.y + half_scale.y, position.z},
-		color    = color,
-		uv       = {1.0, 1.0},
+		position  = {position.x + half_scale.x, position.y + half_scale.y, position.z},
+		color     = color,
+		uv        = {1.0, 1.0},
+		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 3] = {
-		position = {position.x - half_scale.x, position.y + half_scale.y, position.z},
-		color    = color,
-		uv       = {0.0, 1.0},
+		position  = {position.x - half_scale.x, position.y + half_scale.y, position.z},
+		color     = color,
+		uv        = {0.0, 1.0},
+		tex_index = tex_index,
 	}
 
 	state.vertex_count += 4
