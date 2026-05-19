@@ -248,6 +248,12 @@ begin_frame :: proc(camera: ^Camera) {
 }
 
 end_frame :: proc() {
+	if !state.frame_clean {
+		log.warn("Renderer invalid frame!")
+		return
+	}
+	if state.command == nil do return
+
 	flush()
 
 	if !SDL.SubmitGPUCommandBuffer(state.command) {
@@ -358,6 +364,8 @@ get_texture_index :: proc(texture: ^Texture) -> f32 {
 }
 
 draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32, texture: ^Texture = nil) {
+	if !state.frame_clean do return
+
 	tex_index := get_texture_index(texture)
 	if tex_index == -1 {
 		flush()

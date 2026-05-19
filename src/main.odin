@@ -56,6 +56,7 @@ main :: proc() {
 		engine.poll_time()
 		dt := engine.get_delta_time()
 
+		graphics.begin_frame(&camera)
 		graphics.draw_quad({-1.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
 		graphics.draw_quad({0.5, 0.5, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
 		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0}, smiles)
