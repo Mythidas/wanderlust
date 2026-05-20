@@ -42,7 +42,7 @@ create_quad_graphics_pipeline :: proc(
 			num_samplers = 0,
 			num_storage_buffers = 0,
 			num_storage_textures = 0,
-			num_uniform_buffers = 0,
+			num_uniform_buffers = 1,
 		},
 	)
 	if v_shader == nil {

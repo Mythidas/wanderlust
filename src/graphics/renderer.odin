@@ -1,12 +1,10 @@
 package graphics
 
 import "core:log"
+import "core:math"
+import "core:math/linalg"
 import "core:mem"
 import SDL "vendor:sdl3"
-
-Camera :: struct {
-	clear_color: [4]f32,
-}
 
 @(private)
 Vertex :: struct {
@@ -37,6 +35,7 @@ state: struct {
 	color_target:     SDL.GPUColorTargetInfo,
 	textures:         []^Texture,
 	fallback_texture: ^Texture,
+	view_proj:        [16]f32,
 
 	// Batching
 	vertex_buffer:    []Vertex,
@@ -208,7 +207,7 @@ shutdown_renderer :: proc() {
 	log.info("Renderer shutdown")
 }
 
-begin_frame :: proc(camera: ^Camera) {
+begin_frame :: proc(camera: ^Camera, position: [3]f32, rotation: [3]f32) {
 	state.frame_clean = false
 
 	state.command = SDL.AcquireGPUCommandBuffer(state.device)
@@ -233,6 +232,13 @@ begin_frame :: proc(camera: ^Camera) {
 		}
 		return
 	}
+
+	state.view_proj = calculate_camera_matrix(
+		camera,
+		position,
+		rotation,
+		{f32(sc_width), f32(sc_height)},
+	)
 
 	state.color_target = {
 		clear_color = camera != nil ? {camera.clear_color[0], camera.clear_color[1], camera.clear_color[2], camera.clear_color[3]} : {0.32, 0.32, 0.6, 1.0},
@@ -259,6 +265,8 @@ end_frame :: proc() {
 	if !SDL.SubmitGPUCommandBuffer(state.command) {
 		log.error("Failed to submit command buffer: ", SDL.GetError())
 	}
+
+	state.frame_clean = false
 }
 
 @(private = "file")
@@ -334,6 +342,7 @@ flush :: proc() {
 		0 = {buffer = state.vbo, offset = 0},
 	}
 	SDL.BindGPUVertexBuffers(state.pass, 0, raw_data(bindings[:]), 1)
+	SDL.PushGPUVertexUniformData(state.command, 0, &state.view_proj, size_of(state.view_proj))
 
 	SDL.DrawGPUIndexedPrimitives(state.pass, (state.vertex_count / 4) * 6, 1, 0, 0, 0)
 	SDL.EndGPURenderPass(state.pass)

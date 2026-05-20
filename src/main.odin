@@ -38,11 +38,21 @@ main :: proc() {
 	smiles := engine.load_texture("assets/textures/smiles.png", {flip_y = true})
 
 	camera := graphics.Camera {
+		mode        = .ORTHOGRAPHIC,
 		clear_color = {0.6, 0.4, 0.6, 1.0},
+		fovy        = 90.0,
+		near_clip   = 0.01,
+		far_clip    = 1000.0,
+		zoom        = 5.0,
 	}
-	running := true
 
+	position := [3]f32{0.0, 0.0, -5.0}
+
+	running := true
 	for running {
+		engine.poll_time()
+		dt := engine.get_delta_time()
+
 		ev: SDL.Event
 		for SDL.PollEvent(&ev) {
 			#partial switch ev.type {
@@ -50,15 +60,14 @@ main :: proc() {
 				running = false
 			case .KEY_DOWN:
 				if ev.key.scancode == .ESCAPE do running = false
+				else if ev.key.scancode == .A do position.x += 2.0 * dt
+				else if ev.key.scancode == .SPACE do camera.mode = camera.mode == .PERSPECTIVE ? .ORTHOGRAPHIC : .PERSPECTIVE
 			}
 		}
 
-		engine.poll_time()
-		dt := engine.get_delta_time()
-
-		graphics.begin_frame(&camera)
-		graphics.draw_quad({-1.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
-		graphics.draw_quad({0.5, 0.5, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
+		graphics.begin_frame(&camera, position, {0.0, 0.0, 0.0})
+		graphics.draw_quad({-1.0, 0.0, 5.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
+		graphics.draw_quad({0.5, 0.5, 3.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
 		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0}, smiles)
 		graphics.end_frame()
 	}
