@@ -372,7 +372,19 @@ get_texture_index :: proc(texture: ^Texture) -> f32 {
 	return -1.0
 }
 
-draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32, texture: ^Texture = nil) {
+@(private = "file")
+transform_vertex_position :: proc(m: linalg.Matrix4f32, v: [3]f32) -> [3]f32 {
+	r := m * linalg.Vector4f32{v.x, v.y, v.z, 1}
+	return {r.x, r.y, r.z}
+}
+
+draw_quad :: proc(
+	position: [3]f32,
+	rotation: [3]f32,
+	scale: [3]f32,
+	color: [4]f32,
+	texture: ^Texture = nil,
+) {
 	if !state.frame_clean do return
 
 	tex_index := get_texture_index(texture)
@@ -386,27 +398,34 @@ draw_quad :: proc(position: [3]f32, scale: [3]f32, color: [4]f32, texture: ^Text
 	}
 
 	half_scale := scale * 0.5
+	mat :=
+		linalg.matrix4_translate_f32(position) *
+		linalg.matrix4_rotate_f32(math.to_radians(rotation.x), {1, 0, 0}) *
+		linalg.matrix4_rotate_f32(math.to_radians(rotation.y), {0, 1, 0}) *
+		linalg.matrix4_rotate_f32(math.to_radians(rotation.z), {0, 0, 1}) *
+		linalg.matrix4_scale_f32(scale)
+
 
 	state.vertex_buffer[state.vertex_count] = {
-		position  = {position.x - half_scale.x, position.y - half_scale.y, position.z},
+		position  = transform_vertex_position(mat, {-0.5, -0.5, 0}),
 		color     = color,
 		uv        = {0.0, 0.0},
 		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 1] = {
-		position  = {position.x + half_scale.x, position.y - half_scale.y, position.z},
+		position  = transform_vertex_position(mat, {0.5, -0.5, 0}),
 		color     = color,
 		uv        = {1.0, 0.0},
 		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 2] = {
-		position  = {position.x + half_scale.x, position.y + half_scale.y, position.z},
+		position  = transform_vertex_position(mat, {0.5, 0.5, 0}),
 		color     = color,
 		uv        = {1.0, 1.0},
 		tex_index = tex_index,
 	}
 	state.vertex_buffer[state.vertex_count + 3] = {
-		position  = {position.x - half_scale.x, position.y + half_scale.y, position.z},
+		position  = transform_vertex_position(mat, {-0.5, 0.5, 0}),
 		color     = color,
 		uv        = {0.0, 1.0},
 		tex_index = tex_index,

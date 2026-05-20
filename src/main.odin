@@ -66,9 +66,21 @@ main :: proc() {
 		}
 
 		graphics.begin_frame(&camera, position, {0.0, 0.0, 0.0})
-		graphics.draw_quad({-1.0, 0.0, 5.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0}, smiles)
-		graphics.draw_quad({0.5, 0.5, 3.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
-		graphics.draw_quad({0.0, 1.0, 0.0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 0.2, 1.0}, smiles)
+		graphics.draw_quad(
+			{-1.0, 0.0, 5.0},
+			{0.0, 45.0, 0.0},
+			{0.5, 0.5, 1.0},
+			{1.0, 1.0, 1.0, 1.0},
+			smiles,
+		)
+		graphics.draw_quad({0.5, 0.5, 3.0}, {45, 0, 0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
+		graphics.draw_quad(
+			{0.0, 1.0, 0.0},
+			{0, 0, 90},
+			{0.5, 0.5, 1.0},
+			{1.0, 1.0, 0.2, 1.0},
+			smiles,
+		)
 		graphics.end_frame()
 	}
 }
