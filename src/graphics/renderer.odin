@@ -372,12 +372,6 @@ get_texture_index :: proc(texture: ^Texture) -> f32 {
 	return -1.0
 }
 
-@(private = "file")
-transform_vertex_position :: proc(m: linalg.Matrix4f32, v: [3]f32) -> [3]f32 {
-	r := m * linalg.Vector4f32{v.x, v.y, v.z, 1}
-	return {r.x, r.y, r.z}
-}
-
 draw_quad :: proc(
 	position: [3]f32,
 	rotation: [3]f32,
@@ -405,6 +399,10 @@ draw_quad :: proc(
 		linalg.matrix4_rotate_f32(math.to_radians(rotation.z), {0, 0, 1}) *
 		linalg.matrix4_scale_f32(scale)
 
+	transform_vertex_position :: proc(m: linalg.Matrix4f32, v: [3]f32) -> [3]f32 {
+		r := m * linalg.Vector4f32{v.x, v.y, v.z, 1}
+		return {r.x, r.y, r.z}
+	}
 
 	state.vertex_buffer[state.vertex_count] = {
 		position  = transform_vertex_position(mat, {-0.5, -0.5, 0}),
