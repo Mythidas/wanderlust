@@ -5,10 +5,47 @@ import "core:log"
 
 import SDL "vendor:sdl3"
 
-import "engine"
-import "graphics"
+import "app:engine"
+import "app:graphics"
+import "app:resources"
+
+player: struct {
+	transform:        engine.Transform,
+	move_speed:       f32,
+
+	// Camera
+	camera:           graphics.Camera,
+	camera_transform: engine.Transform,
+}
+
+textures: struct {
+	smiles: ^graphics.Texture,
+}
+
+update_player :: proc(dt: f32) {
+	dir := [2]f32 {
+		f32(int(engine.is_key_down(.D)) - int(engine.is_key_down(.A))),
+		f32(int(engine.is_key_down(.W)) - int(engine.is_key_down(.S))),
+	}
+
+	player.transform.position.xy += dir.xy * dt * player.move_speed
+	player.camera_transform.position.xy = player.transform.position.xy
+}
+
+draw_game :: proc() {
+	graphics.draw_quad(
+		player.transform.position,
+		player.transform.rotation,
+		player.transform.scale,
+		{1, 1, 1, 1},
+		textures.smiles,
+	)
+
+	graphics.draw_quad({0, 0, 0.0})
+}
 
 main :: proc() {
+	// Initialize
 	context.logger = log.create_console_logger(
 		lowest = .Debug,
 		opt = {.Level, .Short_File_Path, .Line, .Procedure, .Terminal_Color},
@@ -27,29 +64,36 @@ main :: proc() {
 	}
 	defer graphics.shutdown_renderer()
 
-	if !engine.init_resources() {
+	if !resources.init_resources() {
 		log.fatal("Resources initialization failed, exiting")
 		return
 	}
-	defer engine.shutdown_resources()
+	defer resources.shutdown_resources()
 
 	log.info("Application Setup")
 
-	smiles := engine.load_texture("assets/textures/smiles.png", {flip_y = true})
-
-	camera := graphics.Camera {
-		mode        = .ORTHOGRAPHIC,
-		clear_color = {0.6, 0.4, 0.6, 1.0},
-		fovy        = 90.0,
-		near_clip   = 0.01,
-		far_clip    = 1000.0,
-		zoom        = 5.0,
+	// Runtime
+	textures = {
+		smiles = resources.load_texture("assets/textures/smiles.png", {flip_y = true}),
 	}
 
-	position := [3]f32{0.0, 0.0, -5.0}
+	player = {
+		transform = {scale = {1, 1, 1}},
+		move_speed = 2.0,
+		camera = {
+			mode = .ORTHOGRAPHIC,
+			clear_color = {0.6, 0.4, 0.6, 1.0},
+			fovy = 90.0,
+			near_clip = 0.01,
+			far_clip = 1000.0,
+			zoom = 5.0,
+		},
+		camera_transform = {position = {0.0, 0.0, -5.0}},
+	}
 
 	running := true
 	for running {
+		engine.poll_input()
 		engine.poll_time()
 		dt := engine.get_delta_time()
 
@@ -59,28 +103,24 @@ main :: proc() {
 			case .QUIT:
 				running = false
 			case .KEY_DOWN:
-				if ev.key.scancode == .ESCAPE do running = false
-				else if ev.key.scancode == .A do position.x += 2.0 * dt
-				else if ev.key.scancode == .SPACE do camera.mode = camera.mode == .PERSPECTIVE ? .ORTHOGRAPHIC : .PERSPECTIVE
+				engine.on_key_event(ev.key.scancode, true)
+			case .KEY_UP:
+				engine.on_key_event(ev.key.scancode, false)
 			}
 		}
 
-		graphics.begin_frame(&camera, position, {0.0, 0.0, 0.0})
-		graphics.draw_quad(
-			{-1.0, 0.0, 5.0},
-			{0.0, 45.0, 0.0},
-			{0.5, 0.5, 1.0},
-			{1.0, 1.0, 1.0, 1.0},
-			smiles,
+		// Temp Runtime
+
+		update_player(dt)
+
+		graphics.begin_frame(
+			&player.camera,
+			player.camera_transform.position,
+			player.camera_transform.rotation,
 		)
-		graphics.draw_quad({0.5, 0.5, 3.0}, {45, 0, 0}, {0.5, 0.5, 1.0}, {1.0, 1.0, 1.0, 1.0})
-		graphics.draw_quad(
-			{0.0, 1.0, 0.0},
-			{0, 0, 90},
-			{0.5, 0.5, 1.0},
-			{1.0, 1.0, 0.2, 1.0},
-			smiles,
-		)
+
+		draw_game()
+
 		graphics.end_frame()
 	}
 }

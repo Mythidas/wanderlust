@@ -37,18 +37,32 @@ calculate_camera_matrix :: proc(
 
 			yaw := math.to_radians(rotation.y)
 			pitch := math.to_radians(rotation.x)
-
 			forward := linalg.Vector3f32 {
 				math.sin(yaw) * math.cos(pitch),
 				math.sin(pitch),
 				math.cos(yaw) * math.cos(pitch),
 			}
-
-			view := linalg.matrix4_look_at_f32(
-				position,
-				position + linalg.normalize(forward),
-				{0, 1, 0},
-			)
+			f := linalg.normalize(forward)
+			r := linalg.normalize(linalg.cross(linalg.Vector3f32{0, 1, 0}, f))
+			u := linalg.cross(f, r)
+			view := linalg.Matrix4x4f32 {
+				r.x,
+				r.y,
+				r.z,
+				-linalg.dot(r, position),
+				u.x,
+				u.y,
+				u.z,
+				-linalg.dot(u, position),
+				-f.x,
+				-f.y,
+				-f.z,
+				linalg.dot(f, position),
+				0,
+				0,
+				0,
+				1,
+			}
 			return linalg.matrix_flatten(proj * view)
 		}
 	case .ORTHOGRAPHIC:
@@ -88,7 +102,7 @@ calculate_camera_matrix :: proc(
 
 			n, far := camera.near_clip, camera.far_clip
 			proj := linalg.Matrix4x4f32 {
-				1 / -half_w,
+				1 / half_w,
 				0,
 				0,
 				0,

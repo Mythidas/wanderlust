@@ -374,9 +374,9 @@ get_texture_index :: proc(texture: ^Texture) -> f32 {
 
 draw_quad :: proc(
 	position: [3]f32,
-	rotation: [3]f32,
-	scale: [3]f32,
-	color: [4]f32,
+	rotation: [3]f32 = {0, 0, 0},
+	scale: [3]f32 = {1, 1, 1},
+	color: [4]f32 = {1, 1, 1, 1},
 	texture: ^Texture = nil,
 ) {
 	if !state.frame_clean do return

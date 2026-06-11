@@ -1,6 +1,6 @@
-package engine
+package resources
 
-import "../graphics"
+import "app:graphics"
 import "core:log"
 import "core:strings"
 
